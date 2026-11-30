@@ -199,3 +199,23 @@ button:disabled { cursor: default; }
 .wrap .row .s { white-space: normal; }
 .set-d { color: var(--sec); font-size: 13px; line-height: 1.3; margin: 2px 0 4px; }
 .set-m { color: var(--ter, rgba(235,235,245,0.3)); font-size: 12px; margin-top: 2px; }
+
+/* Controls */
+.switch.live { opacity: 1; cursor: pointer; flex: 0 0 51px; }
+.switch.live::after { left: 2px; transition: left 160ms ease; }
+.switch.live.on { background: var(--green); }
+.switch.live.on::after { left: 22px; }
+.ctl-banner { margin: 8px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--card); color: var(--sec); font-size: 13px; }
+.ctl-banner.warn { background: rgba(255,159,10,0.14); color: var(--orange); }
+.ctl-banner.ok { background: rgba(0,211,90,0.14); color: var(--green); }
+.ctl-banner.err { background: rgba(255,69,58,0.14); color: var(--red); }
+.ctl-banner.pause { background: rgba(255,159,10,0.16); color: var(--orange); font-weight: 600; }
+.ctl-field { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 0.5px solid var(--sep); }
+.ctl-field:last-child { border-bottom: 0; }
+.ctl-field label { flex: 1; font-weight: 600; }
+.ctl-field .hint { display: block; font-weight: 400; font-size: 12px; color: var(--sec); margin-top: 2px; }
+.ctl-field input[type=number] { width: 110px; height: 44px; border: 0; border-radius: 12px; background: var(--card2); color: var(--text); padding: 0 12px; font: 600 16px var(--textf); text-align: right; }
+.ctl-suffix { color: var(--sec); font-weight: 600; min-width: 18px; }
+.ctl-save { margin: 18px 0 8px; }
+.ctl-note { font-size: 12px; color: var(--ter); margin: 0 4px 12px; line-height: 1.4; }
+.home-ctl { margin-top: 14px; }

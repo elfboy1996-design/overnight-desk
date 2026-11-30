@@ -17,8 +17,10 @@
   const RANGES = { LIVE: null, "1H": 3600e3, "4H": 4 * 3600e3, "1D": 86400e3, "1W": 7 * 86400e3, ALL: Infinity };
   const reduced = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  const SHOT = /\bshot=1\b/.test(location.search);
   const S = { state: null, activity: [], chart: [], orders: [], decisions: {}, coins: {}, lastOk: null, error: null,
-              retryAt: 0, loaded: false, range: localStorage.getItem("desk_range") || "LIVE" };
+              retryAt: 0, loaded: false, range: localStorage.getItem("desk_range") || "LIVE",
+              ctl: { live: null, draft: null, dirty: false, msg: "", err: "", saving: false } };
   const $ = (sel, el) => (el || document).querySelector(sel);
 
   // ---------- data path (never displayed) ----------
@@ -120,6 +122,8 @@
       await Promise.all(BOTS.map((b) => getJSON(`bots/${b.id}/decisions.json`).then((d) => (dec[b.id] = d.rows || [])).catch(() => (dec[b.id] = S.decisions[b.id] || []))));
       S.state = st; S.activity = (act && act.rows) || S.activity; S.chart = (ch && ch.points) || S.chart;
       S.orders = (ord && ord.rows) || S.orders; S.decisions = dec; S.lastOk = Date.now(); S.error = null; S.loaded = true;
+      if (!S.ctl.dirty) S.ctl.live = st.controls || S.ctl.live;
+      refreshControlsLive();
     } catch (e) {
       S.error = e; S.retryAt = Date.now() + POLL_S * 1000; S.loaded = S.loaded || false;
     }
@@ -135,7 +139,7 @@
   function route() {
     const h = location.hash.replace(/^#\/?/, "");
     const [v, arg] = h.split("/");
-    return { view: ["home", "bots", "activity", "account", "coin", "audit", "search"].includes(v) ? v : "home", arg };
+    return { view: ["home", "bots", "activity", "controls", "account", "coin", "audit", "search"].includes(v) ? v : "home", arg };
   }
   const go = (path) => { location.hash = "#/" + path; };
   window.addEventListener("hashchange", () => { window.scrollTo(0, 0); render(); });
@@ -143,6 +147,7 @@
   // ---------- banner (error / stale) ----------
   function banner() {
     const el = $("#banner");
+    if (SHOT) { el.hidden = true; return; }
     const st = S.state;
     const last = st ? hm(st.updated_at) : "—";
     if (S.error) {
@@ -296,6 +301,7 @@
       <div class="today"><span class="${up ? "green" : "red"}">${pct(st.today_pct)}</span><span class="sec">today</span>
         <span class="pill mult ${mult < 1 ? "down" : ""}">${isFinite(mult) ? mult.toFixed(2) + "×" : "—"}</span></div>
       <div class="updated">Last update ${hm(st.updated_at)} (${ago(st.updated_at)}) · the desk publishes about every ${PUBLISH_MIN} min${Date.now() < nextPub ? ", next around " + hm(nextPub) : ""}${st.exercise ? " · practice run" : ""}</div>
+      ${ctlHomeBanner()}
       <div class="chart-wrap"><canvas id="chart"></canvas>${!trades.length ? '<div class="chart-empty">Waiting for the first trade</div>' : pts.length < 2 ? '<div class="chart-empty">No points in this range</div>' : ""}</div>
       <div class="ranges">${Object.keys(RANGES).map((k) => `<button data-range="${k}" class="${k === S.range ? "on" : ""}">${k}</button>`).join("")}</div>
       ${screenCard()}
@@ -425,6 +431,184 @@
       <div class="btns"><a class="btn" href="${esc(c.link)}" target="_blank" rel="noopener noreferrer">Open on FOMO</a><button class="btn" data-go="coin/${esc(mint)}">Coin</button></div>`;
   }
 
+
+  // ---------- controls (phone knobs for the next buy / tonight) ----------
+  function ctlPaused() {
+    const v = ctlMerged();
+    return !!(v["controls.pause_buys"]);
+  }
+  function ctlSnap() {
+    return S.ctl.live || (S.state && S.state.controls) || {};
+  }
+  function ctlMerged() {
+    const snap = ctlSnap();
+    const base = Object.assign({
+      "controls.size_mode": "auto", "controls.size_usd": 0, "controls.size_pct": 0,
+      "controls.max_open_positions": 0, "controls.max_loss_usd": 0, "controls.pause_buys": false,
+      "controls.go_big": false, "controls.go_big_pct": 15,
+      "brain.max_trades_night": 30, "risk.night_loss_stop_pct": 30
+    }, snap.values || {});
+    return Object.assign({}, base, S.ctl.draft || {});
+  }
+  function ctlApiUrl() {
+    const u = (ctlSnap().api_url || (S.state && S.state.controls && S.state.controls.api_url) || "").replace(/\/$/, "");
+    return u;
+  }
+  function ctlHomeBanner() {
+    if (ctlPaused()) {
+      return `<button class="ctl-banner pause home-ctl" data-go="controls">New buys are paused tonight · tap to resume</button>`;
+    }
+    return `<button class="row link-row home-ctl list" data-go="controls" style="margin-top:14px;border-radius:16px"><div class="mid"><div class="t">Controls</div><div class="s">Trade size, nightly limits, pause buys</div></div><div class="v">›</div></button>`;
+  }
+  async function sha256hex(text) {
+    const buf = await crypto.subtle.digest("SHA-256", enc.encode(text || ""));
+    return hex(buf);
+  }
+  async function deskSign(method, path, bodyStr) {
+    if (!DP) throw new Error("no data link");
+    const ts = String(Math.floor(Date.now() / 1000));
+    const key = await crypto.subtle.importKey("raw", enc.encode(DP), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const msg = ts + "\n" + method.toUpperCase() + "\n" + path + "\n" + (await sha256hex(bodyStr || ""));
+    const sig = hex(await crypto.subtle.sign("HMAC", key, enc.encode(msg)));
+    return { ts, sig };
+  }
+  async function controlsFetch(method, bodyObj) {
+    const url = ctlApiUrl();
+    if (!url) throw new Error("no-api");
+    const path = "/api/controls";
+    const bodyStr = bodyObj ? JSON.stringify(bodyObj) : "";
+    const { ts, sig } = await deskSign(method, path, bodyStr);
+    const r = await fetch(url + path, {
+      method, cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Desk-Ts": ts, "X-Desk-Sig": sig },
+      body: method === "POST" ? bodyStr : undefined
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok || data.ok === false) throw new Error(data.error || ("HTTP " + r.status));
+    return data;
+  }
+  async function refreshControlsLive() {
+    if (SHOT || !ctlApiUrl() || !DP) return;
+    try {
+      const data = await controlsFetch("GET");
+      if (data && data.controls && !S.ctl.dirty) {
+        S.ctl.live = data.controls;
+        if (route().view === "controls") render();
+      }
+    } catch (e) { /* published snapshot is enough until they save */ }
+  }
+  function ctlReadForm() {
+    const g = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
+    const v = ctlMerged();
+    const mode = (document.querySelector("[data-ctl-mode].on") || {}).dataset ? document.querySelector("[data-ctl-mode].on").dataset.ctlMode : v["controls.size_mode"];
+    const num = (id, fallback) => { const n = Number(g(id)); return isFinite(n) ? n : fallback; };
+    const on = (id) => { const el = document.getElementById(id); return !!(el && el.classList.contains("on")); };
+    return {
+      "controls.size_mode": mode || v["controls.size_mode"],
+      "controls.size_usd": num("ctl-size-usd", Number(v["controls.size_usd"]) || 0),
+      "controls.size_pct": num("ctl-size-pct", Number(v["controls.size_pct"]) || 0),
+      "controls.max_open_positions": Math.round(num("ctl-max-open", Number(v["controls.max_open_positions"]) || 0)),
+      "controls.max_loss_usd": num("ctl-max-loss", Number(v["controls.max_loss_usd"]) || 0),
+      "controls.go_big": on("ctl-gobig"),
+      "controls.go_big_pct": num("ctl-gobig-pct", Number(v["controls.go_big_pct"]) || 0),
+      "brain.max_trades_night": Math.round(num("ctl-max-trades", Number(v["brain.max_trades_night"]) || 0)),
+      "risk.night_loss_stop_pct": num("ctl-loss-pct", Number(v["risk.night_loss_stop_pct"]) || 0)
+    };
+  }
+  async function ctlSave(changes, immediate) {
+    S.ctl.err = ""; S.ctl.msg = ""; S.ctl.saving = true;
+    if (route().view === "controls" && immediate) render();
+    try {
+      const data = await controlsFetch("POST", changes);
+      S.ctl.live = data.controls || S.ctl.live;
+      S.ctl.draft = null; S.ctl.dirty = false;
+      S.ctl.msg = data.summary || "Controls saved. They apply to the next buy.";
+      if (S.state && data.controls) S.state.controls = data.controls;
+    } catch (e) {
+      if (String(e.message || e) === "no-api") {
+        S.ctl.err = "The desk API URL is not set yet, so this phone cannot save. In Telegram: pause buys / resume buys, or set size mode to fixed.";
+      } else {
+        S.ctl.err = String(e.message || e);
+      }
+    }
+    S.ctl.saving = false;
+    if (route().view === "controls") render();
+  }
+  function controlsView() {
+    const st = S.state;
+    if (!st && !SHOT) return `<div class="sk" style="height:300px;margin-top:10px"></div>`;
+    const v = ctlMerged();
+    const snap = ctlSnap();
+    const b = snap.bounds || {};
+    const lo = (b.min_ticket_usd != null) ? b.min_ticket_usd : 2;
+    const mp = (b.max_position_pct != null) ? b.max_position_pct : 25;
+    const ticket = (b.max_ticket_usd != null) ? b.max_ticket_usd : 50;
+    const cash = snap.cash != null ? snap.cash : (st && st.cash);
+    const eq = snap.equity != null ? snap.equity : (st && st.balance);
+    const capUsd = (eq != null && isFinite(eq)) ? eq * mp / 100 : null;
+    const mode = v["controls.size_mode"] || "auto";
+    const paused = !!v["controls.pause_buys"];
+    const gobig = !!v["controls.go_big"];
+    const api = ctlApiUrl();
+    const msg = S.ctl.msg ? `<div class="ctl-banner ok">${esc(S.ctl.msg)}</div>` : "";
+    const err = S.ctl.err ? `<div class="ctl-banner err">${esc(S.ctl.err)}</div>` : "";
+    const needApi = !api && !SHOT ? `<div class="ctl-banner warn">Saving from this phone needs the desk API URL (set when this update is installed). Until then, Telegram still works: send “pause buys”, “resume buys”, or “set size mode to fixed”.</div>` : "";
+    const last = snap.last_change && snap.last_change.ts ? `<div class="ctl-note">Last change ${hm(snap.last_change.ts)}</div>` : "";
+    return `<div class="section-h" style="margin-top:8px"><h2>Controls</h2></div>
+      <div class="note" style="margin:0 4px 10px">These apply to the next buy, never mid-order. Open positions keep their stops. LIVE is not switched from here.</div>
+      ${needApi}${msg}${err}
+      <div class="list" style="margin-top:12px">
+        <div class="row"><div class="mid"><div class="t">${paused ? "New buys paused tonight" : "New buys are on"}</div><div class="s">Does not sell anything that is already open</div></div>
+          <button type="button" id="ctl-pause" class="switch live ${paused ? "on" : ""}" data-ctl-pause aria-pressed="${paused}" aria-label="Pause new buys tonight"></button></div>
+      </div>
+      <div class="group-h">Trade size</div>
+      <div class="seg" id="ctl-form-mode">
+        <button type="button" data-ctl-mode="auto" class="${mode === "auto" ? "on" : ""}">Auto</button>
+        <button type="button" data-ctl-mode="fixed" class="${mode === "fixed" ? "on" : ""}">Fixed $</button>
+        <button type="button" data-ctl-mode="percent" class="${mode === "percent" ? "on" : ""}">% of cash</button>
+      </div>
+      <div class="note" style="margin:8px 4px 0">${mode === "auto" ? "Brain sizes each trade as usual (risk formula, then caps)." : mode === "fixed" ? "Every next buy uses this dollar amount, after caps." : "Every next buy uses this share of free cash, after caps."}</div>
+      <div class="list" id="ctl-form" style="margin-top:10px">
+        <div class="ctl-field" ${mode === "fixed" ? "" : "hidden"}>
+          <label>Amount<span class="hint">Never under ${money(lo)}, never over ${mp}% of the account${capUsd != null ? " (" + money(capUsd) + " now)" : ""} or the ${money(ticket)} ticket cap</span></label>
+          <input id="ctl-size-usd" type="number" inputmode="decimal" min="${lo}" step="0.01" value="${esc(v["controls.size_usd"] || lo)}" aria-label="Fixed dollar size">
+          <span class="ctl-suffix">$</span>
+        </div>
+        <div class="ctl-field" ${mode === "percent" ? "" : "hidden"}>
+          <label>Percent of free cash<span class="hint">Capped at ${mp}% · free cash ${money(snap.free_cash != null ? snap.free_cash : (st && st.free_cash))}</span></label>
+          <input id="ctl-size-pct" type="number" inputmode="decimal" min="0" max="${mp}" step="0.1" value="${esc(v["controls.size_pct"] || 0)}" aria-label="Percent of cash">
+          <span class="ctl-suffix">%</span>
+        </div>
+        ${mode === "auto" ? `<div class="set"><div class="set-d">Cash ${money(cash)} · max position ${mp}%${capUsd != null ? " = " + money(capUsd) : ""} · ticket cap ${money(ticket)} · FOMO minimum ${money(lo)}</div></div>` : ""}
+      </div>
+      <div class="group-h">Tonight</div>
+      <div class="list">
+        <div class="ctl-field"><label>Max trades<span class="hint">Stop new buys after this many fills tonight</span></label>
+          <input id="ctl-max-trades" type="number" inputmode="numeric" min="0" max="500" step="1" value="${esc(v["brain.max_trades_night"])}" aria-label="Max trades tonight"></div>
+        <div class="ctl-field"><label>Max loss in dollars<span class="hint">0 = off. The ${v["risk.night_loss_stop_pct"]}% night-loss stop still applies.</span></label>
+          <input id="ctl-max-loss" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(v["controls.max_loss_usd"])}" aria-label="Max loss in dollars">
+          <span class="ctl-suffix">$</span></div>
+        <div class="ctl-field"><label>Max loss percent<span class="hint">Stop new buys when the account is down this much tonight</span></label>
+          <input id="ctl-loss-pct" type="number" inputmode="decimal" min="1" max="100" step="1" value="${esc(v["risk.night_loss_stop_pct"])}" aria-label="Max loss percent">
+          <span class="ctl-suffix">%</span></div>
+        <div class="ctl-field"><label>Max open positions<span class="hint">0 = no extra cap. Pending buys count toward the limit.</span></label>
+          <input id="ctl-max-open" type="number" inputmode="numeric" min="0" max="30" step="1" value="${esc(v["controls.max_open_positions"])}" aria-label="Max open positions"></div>
+      </div>
+      <div class="group-h">Go big · optional, off by default</div>
+      <div class="list wrap">
+        <div class="row"><div class="mid"><div class="t">Allow a larger slice</div><div class="s">A capped share of the account may take a larger next buy. Hard caps still apply.</div></div>
+          <button type="button" id="ctl-gobig" class="switch live ${gobig ? "on" : ""}" data-ctl-gobig aria-pressed="${gobig}" aria-label="Go big"></button></div>
+        <div class="ctl-field" ${gobig ? "" : "hidden"}>
+          <label>Go-big slice<span class="hint">Percent of the account, capped at ${mp}%</span></label>
+          <input id="ctl-gobig-pct" type="number" inputmode="decimal" min="0" max="${mp}" step="0.1" value="${esc(v["controls.go_big_pct"])}" aria-label="Go-big percent">
+          <span class="ctl-suffix">%</span>
+        </div>
+      </div>
+      <button type="button" class="btn primary wide ctl-save" data-ctl-save ${S.ctl.saving ? "disabled" : ""}>${S.ctl.saving ? "Saving…" : "Save controls"}</button>
+      ${last}
+      <div class="ctl-note">A change never resizes an order already on the way, and never touches Withdraw, Deposit, the session, or LIVE.</div>`;
+  }
+
   // ---------- account ----------
   const GROUPS = ["scanner", "analyst", "social", "brain", "executor", "risk", "desk"];
   const fmtNum = (v) => (typeof v === "number" ? (Number.isInteger(v) ? String(v) : String(+v.toFixed(4))) : v === true ? "on" : v === false ? "off" : String(v ?? "—"));
@@ -451,6 +635,8 @@
     return `<div class="section-h" style="margin-top:8px"><h2>Account</h2></div>
       <div class="seg"><button class="${st.mode === "PAPER" ? "on" : ""}" disabled>PAPER</button><button class="${st.mode === "LIVE" ? "on" : ""}" disabled>LIVE</button></div>
       <div class="note" style="margin:6px 4px 0">LIVE needs a full PAPER night, Step 15, and you typing LIVE in chat. Not from this app.</div>
+      <div class="group-h">Controls</div>
+      <div class="list"><button class="row link-row" data-go="controls"><div class="mid"><div class="t">Trade size and nightly limits</div><div class="s">${ctlPaused() ? "New buys are paused tonight" : "Set size, max trades, max loss, pause buys"}</div></div><div class="v">›</div></button></div>
       <div class="group-h">Cash</div>
       <div class="list"><div class="row"><div class="mid"><div class="t">${money(st.cash)}</div><div class="s">${st.mode} · free ${money(st.free_cash)} · started at ${money(st.start_cash)}</div></div></div></div>
       <div class="group-h">FOMO</div>
@@ -497,9 +683,13 @@
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t.dataset.tab === r.view));
     $("#tabbar").hidden = ["coin", "audit", "search"].includes(r.view);
     navbar(r);
-    if (!DP) {
+    if (!DP && !SHOT) {
       $("#banner").hidden = true;
       $("#view").innerHTML = `<div class="onboard"><h1>Grok Bot Desk</h1><p>Open the private link Grok Bot sent you once on this phone. After that the app remembers it.</p></div>`;
+      return;
+    }
+    if (SHOT && !S.state) {
+      $("#banner").hidden = true;
       return;
     }
     banner();
@@ -508,6 +698,10 @@
     if (r.view === "home") v.innerHTML = home();
     else if (r.view === "bots") v.innerHTML = bots();
     else if (r.view === "activity") v.innerHTML = activity();
+    else if (r.view === "controls") {
+      if (S.ctl.dirty && v.querySelector && v.querySelector("#ctl-form")) { /* keep in-progress edits */ }
+      else v.innerHTML = controlsView();
+    }
     else if (r.view === "account") v.innerHTML = account();
     else if (r.view === "coin") v.innerHTML = coin(r.arg);
     else if (r.view === "audit") v.innerHTML = audit(r.arg);
@@ -527,7 +721,39 @@
   }
 
   // ---------- events ----------
+  document.addEventListener("input", (e) => {
+    if (!e.target.closest("#ctl-form, .ctl-field, #ctl-form-mode")) return;
+    S.ctl.dirty = true;
+    S.ctl.draft = ctlReadForm();
+  });
   document.addEventListener("click", async (e) => {
+    const pauseBtn = e.target.closest("[data-ctl-pause]");
+    if (pauseBtn) {
+      const next = !pauseBtn.classList.contains("on");
+      await ctlSave({ "controls.pause_buys": next }, true);
+      return;
+    }
+    const gobigBtn = e.target.closest("[data-ctl-gobig]");
+    if (gobigBtn) {
+      gobigBtn.classList.toggle("on");
+      S.ctl.dirty = true;
+      S.ctl.draft = ctlReadForm();
+      const field = gobigBtn.closest(".list").querySelector(".ctl-field");
+      if (field) field.hidden = !gobigBtn.classList.contains("on");
+      return;
+    }
+    const modeBtn = e.target.closest("[data-ctl-mode]");
+    if (modeBtn) {
+      document.querySelectorAll("[data-ctl-mode]").forEach((b) => b.classList.toggle("on", b === modeBtn));
+      S.ctl.dirty = true;
+      S.ctl.draft = Object.assign(ctlReadForm(), { "controls.size_mode": modeBtn.dataset.ctlMode });
+      if (route().view === "controls") { const v = $("#view"); if (v) v.innerHTML = controlsView(); }
+      return;
+    }
+    if (e.target.closest("[data-ctl-save]")) {
+      await ctlSave(ctlReadForm(), true);
+      return;
+    }
     const t = e.target.closest("[data-go],[data-tab],[data-range],[data-back],[data-invite]");
     if (!t) return;
     if (t.dataset.tab) return go(t.dataset.tab);
@@ -547,6 +773,12 @@
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 
-  render();
-  load();
+  window.__deskShot = function (st) {
+    S.state = st || S.state; S.loaded = true; S.error = null; S.lastOk = Date.now();
+    S.ctl.live = (st && st.controls) || S.ctl.live;
+    render();
+  };
+
+  if (!SHOT) { render(); load(); }
+  else { render(); }
 })();
