@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Crew mark">
+  <!-- Original grandpa-crew mark: mustached skull, straw hat with red band, crossed bones, rope ring. Not an official flag. -->
+  <circle cx="64" cy="64" r="60" fill="#F7EFE3" stroke="#2A1416" stroke-width="4"/>
+  <circle cx="64" cy="64" r="55" fill="none" stroke="#C9A06A" stroke-width="3" stroke-dasharray="2 3.2"/>
+  <!-- bones -->
+  <g fill="#FFF8EE" stroke="#2A1416" stroke-width="2.4" stroke-linecap="round">
+    <rect x="20" y="60" width="88" height="9" rx="4" transform="rotate(-38 64 64)"/>
+    <circle cx="26" cy="48" r="7"/><circle cx="32" cy="42" r="7"/>
+    <circle cx="96" cy="80" r="7"/><circle cx="102" cy="86" r="7"/>
+    <rect x="20" y="60" width="88" height="9" rx="4" transform="rotate(38 64 64)"/>
+    <circle cx="26" cy="80" r="7"/><circle cx="32" cy="86" r="7"/>
+    <circle cx="96" cy="48" r="7"/><circle cx="102" cy="42" r="7"/>
+  </g>
+  <!-- hat -->
+  <ellipse cx="64" cy="42" rx="38" ry="8" fill="#E6C15A" stroke="#2A1416" stroke-width="2.2"/>
+  <path d="M36 40 c2-16 16-26 28-26 s26 10 28 26" fill="#E8C65E" stroke="#2A1416" stroke-width="2.2"/>
+  <rect x="38" y="38" width="52" height="8" rx="2" fill="#C41E3A" stroke="#2A1416" stroke-width="1.6"/>
+  <path d="M88 42 q12 2 14 14" fill="none" stroke="#C41E3A" stroke-width="3" stroke-linecap="round"/>
+  <!-- skull -->
+  <path d="M40 52 c0-4 6-6 10-6 h28 c4 0 10 2 10 6 v22 c0 8-6 16-24 16 s-24-8-24-16z" fill="#FFF8EE" stroke="#2A1416" stroke-width="2.2"/>
+  <ellipse cx="52" cy="66" rx="6.5" ry="7.5" fill="#2A1416"/>
+  <ellipse cx="76" cy="66" rx="6.5" ry="7.5" fill="#2A1416"/>
+  <path d="M50 86 c4 6 10 9 14 9 s10-3 14-9" fill="#FFF8EE" stroke="#2A1416" stroke-width="2"/>
+  <path d="M54 88 v5 M60 89 v6 M68 89 v6 M74 88 v5" stroke="#2A1416" stroke-width="1.7" stroke-linecap="round"/>
+  <!-- mustache (original, matches the grandpa mascot) -->
+  <path d="M64 80 c-8-1-16 4-20 8 8-2 14-2 20-2 6 0 12 0 20 2-4-4-12-9-20-8z" fill="#F4F0EA" stroke="#2A1416" stroke-width="1.6"/>
+</svg>

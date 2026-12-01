@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#140308">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="referrer" content="no-referrer">
+  <title>Grok Bot · Overnight Desk (preview)</title>
+  <link rel="icon" type="image/png" href="preview-assets/mascot-strawhat-256.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Special+Elite&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <div id="splash" class="splash" hidden>
+    <img class="splash-mascot" src="preview-assets/mascot-strawhat-256.png" alt="">
+    <div class="splash-name">GROK BOT</div>
+    <div class="splash-sub">OVERNIGHT DESK · STRAW HAT PREVIEW</div>
+  </div>
+  <div id="example-banner" class="example-banner" hidden>EXAMPLE DATA — not the live desk</div>
+  <div id="app">
+    <header id="top"></header>
+    <div id="ticker" class="ticker" hidden></div>
+    <div class="wave-div" aria-hidden="true"></div>
+    <div id="banner" class="banner" hidden></div>
+    <main id="view" class="view"></main>
+    <footer id="tape" class="tape" hidden></footer>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+  <nav id="tabbar" class="tabbar" aria-label="Tabs">
+    <button data-tab="home" class="tab on"><span class="tab-ico">▣</span><span>Home</span></button>
+    <button data-tab="bots" class="tab"><span class="tab-ico">⬡</span><span>Bots</span></button>
+    <button data-tab="activity" class="tab"><span class="tab-ico">∿</span><span>Activity</span></button>
+    <button data-tab="controls" class="tab"><span class="tab-ico">⚙</span><span>Controls</span></button>
+    <button data-tab="account" class="tab"><span class="tab-ico">◉</span><span>Account</span></button>
+  </nav>
+  <script src="preview.js"></script>
+</body>
+</html>
