@@ -1,8 +1,8 @@
-/* Grok Bot Desk service worker.
+/* Groktree service worker.
    App shell: network first, cache as offline fallback (so a new app version shows at once).
    Desk data (/d/...): never cached, always the network with no-store. */
-const CACHE = "desk-shell-v4";
-const SHELL = ["./", "index.html", "app.css", "app.js", "chart.js", "manifest.json", "icons/icon-192.png", "icons/icon-512.png"];
+const CACHE = "groktree-shell-v5";
+const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.json", "icons-groktree/icon-192.png", "icons-groktree/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
